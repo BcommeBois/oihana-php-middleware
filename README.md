@@ -30,6 +30,8 @@ composer require oihana/php-middleware
 
 - **`withSecurityHeaders()`** — single helper to apply HSTS, `Content-Security-Policy`, `X-Frame-Options`, `Referrer-Policy`, `X-Content-Type-Options`, the three Cross-Origin policies (COOP / COEP / CORP) and `Permissions-Policy` to a PSR-7 `Response` in one call. Typed values via `ReferrerPolicy`, `FrameOptions`, `CrossOriginOpenerPolicy`, `CrossOriginEmbedderPolicy`, `CrossOriginResourcePolicy` and `PermissionsPolicyFeature` enums — no magic strings.
 - **`buildCspHeader()`** — compose a `Content-Security-Policy` value from an associative array of directives. `CspDirective` enum exposes the canonical directive names.
+- **`isCspSource()`** — tell whether a string is one well-written CSP source (keyword, nonce or hash, scheme, host) ; `CspSource` enum holds the keywords with their quotes.
+- **`parseCspHeader()`** — read a `Content-Security-Policy` value back into its directives, as a browser does (names lowercased, the first of two directives counts).
 - **`buildPermissionsPolicyHeader()`** — compose a `Permissions-Policy` value with a smart allowlist API (`false`, `true` / `'*'`, `'self'`, single origin or array — `self` stays a token, origins auto-quoted).
 - **`withDefaultSecurityBaseline()`** — opinionated alias of `withSecurityHeaders()` shipping a "safe-for-most-apps" baseline (HSTS 1 year, `X-Frame-Options: DENY`, nosniff, `Referrer-Policy: strict-origin-when-cross-origin`, COOP / CORP `same-origin`) with caller-supplied overrides merged on top.
 

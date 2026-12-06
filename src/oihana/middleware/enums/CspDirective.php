@@ -10,6 +10,10 @@ use oihana\reflect\traits\ConstantsTrait ;
  * Exposed for typed composition with {@see buildCspHeader()} so callers
  * can author CSP policies without scattering magic strings.
  *
+ * The `-elem` and `-attr` names are the ones browsers write in their violation reports
+ * (`effective-directive`, `effectiveDirective`): a refused `<script src>` is reported as
+ * `script-src-elem` even when the policy only declares `script-src`.
+ *
  * Covers the most commonly used CSP Level 3 directives. The list is not
  * exhaustive — when a less common directive is needed, callers can pass
  * the raw directive name as a string to `buildCspHeader()`; the enum is
@@ -36,9 +40,30 @@ class CspDirective
     public const string SCRIPT_SRC = 'script-src' ;
 
     /**
+     * `script-src-elem` — sources for `<script>` elements. Falls back to `script-src`. The name a
+     * browser gives in a violation report for a refused `<script src>`.
+     */
+    public const string SCRIPT_SRC_ELEM = 'script-src-elem' ;
+
+    /**
+     * `script-src-attr` — sources for inline event handlers (`onclick="…"`). Falls back to `script-src`.
+     */
+    public const string SCRIPT_SRC_ATTR = 'script-src-attr' ;
+
+    /**
      * `style-src` — sources for stylesheets.
      */
     public const string STYLE_SRC = 'style-src' ;
+
+    /**
+     * `style-src-elem` — sources for `<style>` and `<link rel="stylesheet">` elements. Falls back to `style-src`.
+     */
+    public const string STYLE_SRC_ELEM = 'style-src-elem' ;
+
+    /**
+     * `style-src-attr` — sources for inline `style="…"` attributes. Falls back to `style-src`.
+     */
+    public const string STYLE_SRC_ATTR = 'style-src-attr' ;
 
     /**
      * `img-src` — sources for images.
@@ -69,6 +94,11 @@ class CspDirective
      * `frame-src` — sources allowed in nested browsing contexts (`<iframe>`, `<frame>`).
      */
     public const string FRAME_SRC = 'frame-src' ;
+
+    /**
+     * `child-src` — sources for nested browsing contexts and workers, where `frame-src` or `worker-src` are absent.
+     */
+    public const string CHILD_SRC = 'child-src' ;
 
     /**
      * `worker-src` — sources for Workers, SharedWorkers, ServiceWorkers.

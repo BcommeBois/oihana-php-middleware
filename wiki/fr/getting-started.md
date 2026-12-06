@@ -27,7 +27,7 @@ src/oihana/middleware/
 │   ├── problem/       — respondProblemDetails
 │   ├── rateLimit/     — enforceRateLimit, withRateLimitHeaders
 │   ├── requestId/     — requestIdFromRequest, withRequestIdHeader
-│   ├── security/      — withSecurityHeaders, withDefaultSecurityBaseline, buildCspHeader, buildPermissionsPolicyHeader
+│   ├── security/      — withSecurityHeaders, withDefaultSecurityBaseline, buildCspHeader, isCspSource, parseCspHeader, buildPermissionsPolicyHeader
 │   ├── tracing/       — traceContextFromRequest, withTracingAttribute, withTraceparentResponseHeader
 │   └── webhook/       — verifyWebhookSignature
 ├── pagination/        — PaginationLinks (objet-valeur)

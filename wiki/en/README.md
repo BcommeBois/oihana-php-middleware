@@ -52,7 +52,7 @@ $response = applyCorsHeaders( $request , $response ,
 ## Table of contents
 
 - **[Getting started](getting-started.md)** — installation, PSR-7 mocking, first examples.
-- **[Security headers](security-headers.md)** — `withSecurityHeaders`, `buildCspHeader`, enums `ReferrerPolicy` / `FrameOptions` / `CspDirective` / `SecurityHeadersOption`.
+- **[Security headers](security-headers.md)** — `withSecurityHeaders`, `buildCspHeader`, `isCspSource`, `parseCspHeader`, enums `ReferrerPolicy` / `FrameOptions` / `CspDirective` / `CspSource` / `SecurityHeadersOption`.
 - **[CORS](cors.md)** — `applyCorsHeaders` with preflight, allowlist, credentials, exposed-headers, `CorsOption` enum.
 - **[CSRF](csrf.md)** — `generateCsrfToken`, `verifyCsrfToken`, `CsrfField` enum. Stateless signed double-submit pattern, HMAC-SHA256, optional TTL.
 - **[Request ID](request-id.md)** — `requestIdFromRequest`, `withRequestIdHeader`, `RequestIdField` enum. `X-Request-Id` propagation with conservative validation of the incoming header.

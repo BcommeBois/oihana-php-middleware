@@ -9,6 +9,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **2026-12-06** — **Reading a Content-Security-Policy** — feat(security): check a source, and read a
+  served policy back, so that what a server sends can be compared with what was meant.
+  - `isCspSource()` (`helpers/security/`) tells whether a string is one well-written source, following
+    the CSP Level 3 grammar : a keyword (quotes included, any case), a `'nonce-…'` or
+    `'sha256|384|512-…'`, a scheme alone (`https:`), or a host with optional scheme, port (`*` allowed)
+    and path (`*.example.com`, `https://cdn.example.com:8443/js/`, `*`). Refused : empty, whitespace,
+    `;` `,`, a stray quote, `?` and `#`, a `*` elsewhere, a non-ASCII host. It judges the writing, not
+    the prudence : `*`, `https:` and `'unsafe-eval'` are well written.
+  - `parseCspHeader()` reads a header value into `directive => list of sources`, as a browser does :
+    names lowercased, the first of two directives counts, a directive without sources maps to `[]`,
+    sources kept as written. One policy : split a folded header on `,` first. A policy built by
+    `buildCspHeader()` reads back to the same directives.
+  - `CspSource` enum : the 8 keywords with their single quotes (`'none'`, `'report-sample'`, `'self'`,
+    `'strict-dynamic'`, `'unsafe-eval'`, `'unsafe-hashes'`, `'unsafe-inline'`, `'wasm-unsafe-eval'`).
+  - `CspDirective` gains `script-src-elem`, `script-src-attr`, `style-src-elem`, `style-src-attr` and
+    `child-src` — the names browsers write in their violation reports (22 constants).
+  - `buildCspHeader()` is unchanged : it still does not check its sources.
+  - Wiki `security-headers.md` (fr/en), README and wiki indexes. 65 new tests ; suite 474 tests /
+    836 assertions, line coverage 100 % (765/765).
+
 - **2026-10-16** — **Idempotency keys** — feat(idempotency): a request replayed with the same
   `Idempotency-Key` gets the first answer again instead of running the action twice — the case of a
   client that never received the answer (a connection dropped after the server stored the record) and

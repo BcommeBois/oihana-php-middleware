@@ -78,6 +78,8 @@
             "src/oihana/middleware/helpers/requestId/withRequestIdHeader.php" ,
             "src/oihana/middleware/helpers/security/buildCspHeader.php" ,
             "src/oihana/middleware/helpers/security/buildPermissionsPolicyHeader.php" ,
+            "src/oihana/middleware/helpers/security/isCspSource.php" ,
+            "src/oihana/middleware/helpers/security/parseCspHeader.php" ,
             "src/oihana/middleware/helpers/security/withDefaultSecurityBaseline.php" ,
             "src/oihana/middleware/helpers/security/withSecurityHeaders.php" ,
             "src/oihana/middleware/helpers/tracing/traceContextFromRequest.php" ,

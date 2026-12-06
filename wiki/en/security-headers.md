@@ -19,6 +19,8 @@ Each of these headers is a one-line server-side switch that blocks an entire cla
 - [`buildCspHeader()`](#buildcspheader) — sub-helper that composes a `Content-Security-Policy` header value from a directive array.
 - [`buildPermissionsPolicyHeader()`](#buildpermissionspolicyheader) — sub-helper that composes a `Permissions-Policy` header value from a feature array.
 
+Two more read a CSP rather than write one: [`isCspSource()`](#iscspsource) checks one source, [`parseCspHeader()`](#parsecspheader) reads a header value back into its directives.
+
 All four are PSR-7 immutable: they return a **new** `ResponseInterface` — the supplied instance is never mutated.
 
 ## `withSecurityHeaders()`
@@ -250,7 +252,7 @@ $value = buildCspHeader(
 // => "default-src 'self'; script-src 'self' https://cdn.example.com; img-src 'self' data:; upgrade-insecure-requests"
 ```
 
-The `CspDirective` enum exposes the most commonly used CSP Level 3 directives (`default-src`, `script-src`, `style-src`, `img-src`, `font-src`, `connect-src`, `media-src`, `object-src`, `frame-src`, `worker-src`, `manifest-src`, `base-uri`, `form-action`, `frame-ancestors`, `report-uri`, `report-to`, `upgrade-insecure-requests`). For a less common directive, pass the raw string as the key — the helper accepts it.
+The `CspDirective` enum exposes the most commonly used CSP Level 3 directives (`default-src`, `script-src`, `script-src-elem`, `script-src-attr`, `style-src`, `style-src-elem`, `style-src-attr`, `img-src`, `font-src`, `connect-src`, `media-src`, `object-src`, `frame-src`, `child-src`, `worker-src`, `manifest-src`, `base-uri`, `form-action`, `frame-ancestors`, `report-uri`, `report-to`, `upgrade-insecure-requests`). For a less common directive, pass the raw string as the key — the helper accepts it.
 
 ### Defense against invalid values
 
@@ -262,6 +264,72 @@ The `CspDirective` enum exposes the most commonly used CSP Level 3 directives (`
 - an unsupported value type.
 
 These checks catch composition mistakes on the caller side early, rather than silently emitting a malformed CSP.
+
+## `isCspSource()`
+
+```php
+namespace oihana\middleware\helpers\security ;
+
+function isCspSource( string $source ) : bool ;
+```
+
+Tells whether a string is **one** well-written source of a CSP directive, following the CSP Level 3 source grammar. `buildCspHeader()` does not check its sources: call this one first when they come from configuration or from a user.
+
+| Accepted | Examples |
+| :--- | :--- |
+| a keyword, quotes included (any case) | `'self'`, `'none'`, `'unsafe-inline'` — see `CspSource` |
+| a nonce or a hash | `'nonce-…'`, `'sha256-…'`, `'sha384-…'`, `'sha512-…'` |
+| a scheme alone | `https:`, `data:`, `blob:` |
+| a host, with optional scheme, port and path | `example.com`, `*.example.com`, `https://cdn.example.com:8443/js/`, `*` |
+
+Refused: an empty string, any whitespace, `;` or `,`, a quote outside a keyword, a nonce or a hash, a `?` or a `#` (a source has no query and no fragment), a `*` other than the whole host or its first label, a non-ASCII host (write it in punycode).
+
+It says whether a source is **written** right, not whether it is **prudent**: `*`, `https:` and `'unsafe-eval'` are well written. Which sources a directive should refuse is the caller's decision.
+
+```php
+use function oihana\middleware\helpers\security\isCspSource ;
+
+isCspSource( "'self'" ) ;                       // true
+isCspSource( '*.googleapis.com' ) ;             // true
+isCspSource( 'self' ) ;                         // true — but a host named "self", not the page's origin
+isCspSource( 'https://example.com/a.js?v=2' ) ; // false — a query
+isCspSource( 'https://a.com https://b.com' ) ;  // false — two sources
+```
+
+The `CspSource` enum holds the keywords with their single quotes (`NONE`, `REPORT_SAMPLE`, `SELF`, `STRICT_DYNAMIC`, `UNSAFE_EVAL`, `UNSAFE_HASHES`, `UNSAFE_INLINE`, `WASM_UNSAFE_EVAL`), so they need not be typed by hand.
+
+## `parseCspHeader()`
+
+```php
+namespace oihana\middleware\helpers\security ;
+
+function parseCspHeader( string $value ) : array ;
+```
+
+The reverse of `buildCspHeader()`: reads the value of a `Content-Security-Policy` header into `directive => list of sources`, so that the policy a server actually sends can be compared with the one that was meant.
+
+It reads as a browser does:
+
+- directives are split on `;`, a name from its sources on whitespace ;
+- names are lowercased ;
+- a directive written twice: **the first counts**, the second is ignored ;
+- a directive without sources maps to an empty list ;
+- sources are kept as written, in their order, without being judged (see `isCspSource()`).
+
+It reads **one** policy: for a header holding several policies separated by `,`, split on `,` first.
+
+```php
+use function oihana\middleware\helpers\security\parseCspHeader ;
+
+parseCspHeader( "default-src 'self'; Script-Src 'self' https://cdn.example.com; script-src *; upgrade-insecure-requests" ) ;
+// [
+//     'default-src'               => [ "'self'" ] ,
+//     'script-src'                => [ "'self'" , 'https://cdn.example.com' ] ,
+//     'upgrade-insecure-requests' => [] ,
+// ]
+```
+
+Built with `buildCspHeader()` from lists of sources, then read with `parseCspHeader()`, a policy gives back the same directives.
 
 ## `buildPermissionsPolicyHeader()`
 
