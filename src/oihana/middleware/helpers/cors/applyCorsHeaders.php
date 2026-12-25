@@ -9,6 +9,7 @@ use InvalidArgumentException ;
 use Psr\Http\Message\ResponseInterface ;
 use Psr\Http\Message\ServerRequestInterface ;
 
+use oihana\enums\Char ;
 use oihana\enums\http\HttpHeader ;
 use oihana\enums\http\HttpMethod ;
 use oihana\middleware\enums\CorsOption ;
@@ -25,16 +26,17 @@ use oihana\middleware\enums\CorsOption ;
  *
  * Algorithm:
  *
- * 1. Reads `Origin` from the request. Empty `Origin` ⇒ not a CORS
- *    request, the response is returned untouched.
+ * 1. No `allowedOrigins` (or an empty list) ⇒ the response is returned
+ *    untouched.
  * 2. Resolves the `Access-Control-Allow-Origin` value:
- *    - `allowedOrigins: '*'` ⇒ `Allow-Origin: *`, no `Vary`. Throws
- *      when combined with `allowCredentials: true` (browsers reject
- *      this combination).
- *    - `allowedOrigins: ['https://app.example.com', ...]` and the
- *      request origin is in the list ⇒ `Allow-Origin: <origin>` plus
- *      `Vary: Origin`.
- *    - Otherwise ⇒ origin not allowed, response left untouched.
+ *    - `allowedOrigins: '*'` ⇒ `Allow-Origin: *`, no `Vary`, on every
+ *      response — even to a request without an `Origin`. Throws when a
+ *      CORS request meets `allowCredentials: true` (browsers reject this
+ *      combination).
+ *    - `allowedOrigins: ['https://app.example.com', ...]` ⇒ `Vary: Origin`
+ *      on every response, plus `Allow-Origin: <origin>` when the request
+ *      origin is in the list. The steps below only concern an allowed
+ *      origin.
  * 3. When credentials are enabled, emits
  *    `Access-Control-Allow-Credentials: true`.
  * 4. When `exposedHeaders` is non-empty, emits
@@ -46,6 +48,13 @@ use oihana\middleware\enums\CorsOption ;
  *      otherwise echoes back the client's
  *      `Access-Control-Request-Headers` (if any).
  *    - `Access-Control-Max-Age` from `maxAge` if a positive int.
+ *
+ * Why the headers of step 2 do not wait for an `Origin` : a browser keeps
+ * the answer to a plain `<img>` or `<video>`, which sends none, and uses
+ * it again for the same address read with the `crossorigin` attribute.
+ * Without `Allow-Origin: *`, or `Vary: Origin` to tell the two apart, this
+ * second reading is refused as long as the first answer is kept. Call the
+ * helper on every response, not only on those of a CORS request.
  *
  * Option keys are exposed as typed constants on {@see CorsOption}.
  *
@@ -67,31 +76,30 @@ use oihana\middleware\enums\CorsOption ;
  * @param ResponseInterface $response The PSR-7 response to augment.
  * @param array<string, mixed> $options Map of CORS options keyed by {@see CorsOption} constants.
  *
- * @return ResponseInterface A new response with the CORS headers applied (or unchanged when the request is not a CORS one).
+ * @return ResponseInterface A new response with the CORS headers applied (or unchanged when no origin is configured).
  *
- * @throws InvalidArgumentException When `allowedOrigins: '*'` is combined with `allowCredentials: true`.
+ * @throws InvalidArgumentException When a CORS request meets `allowedOrigins: '*'` combined with `allowCredentials: true`.
  *
  * @author  Marc Alcaraz
  * @package oihana\middleware\helpers\cors
  */
 function applyCorsHeaders( ServerRequestInterface $request , ResponseInterface $response , array $options = [] ) :ResponseInterface
 {
-    $origin = $request->getHeaderLine( HttpHeader::ORIGIN ) ;
-
-    // Not a CORS request — leave the response untouched.
-    if ( $origin === '' )
-    {
-        return $response ;
-    }
-
     $allowedOrigins = $options[ CorsOption::ALLOWED_ORIGINS   ] ?? null ;
     $credentials    = ( $options[ CorsOption::ALLOW_CREDENTIALS ] ?? false ) === true ;
+    $origin         = $request->getHeaderLine( HttpHeader::ORIGIN ) ;
 
     // Resolve the Access-Control-Allow-Origin value.
-    if ( $allowedOrigins === '*' )
+    if ( $allowedOrigins === Char::ASTERISK )
     {
         if ( $credentials )
         {
+            // Not a CORS request — the misconfiguration does not concern it.
+            if ( $origin === Char::EMPTY )
+            {
+                return $response ;
+            }
+
             throw new InvalidArgumentException
             (
                 'CORS: `allowedOrigins: "*"` and `allowCredentials: true` cannot be combined ' .
@@ -99,33 +107,38 @@ function applyCorsHeaders( ServerRequestInterface $request , ResponseInterface $
             ) ;
         }
 
-        $allowOriginValue = '*' ;
-        $varyOnOrigin     = false ;
+        // The same answer for everyone, with or without an `Origin`.
+        $allowOriginValue = Char::ASTERISK ;
     }
-    elseif ( is_array( $allowedOrigins ) && in_array( $origin , $allowedOrigins , true ) )
+    elseif ( is_array( $allowedOrigins ) && $allowedOrigins !== [] )
     {
+        // The answer depends on the origin, even when this one gets nothing.
+        $vary = array_map
+        (
+            static fn( string $name ) :string => strtolower( trim( $name ) ) ,
+            explode( Char::COMMA , $response->getHeaderLine( HttpHeader::VARY ) ) ,
+        ) ;
+
+        if ( !in_array( strtolower( HttpHeader::ORIGIN ) , $vary , true ) && !in_array( Char::ASTERISK , $vary , true ) )
+        {
+            $response = $response->withAddedHeader( HttpHeader::VARY , HttpHeader::ORIGIN ) ;
+        }
+
+        // Not a CORS request, or origin not allowed. The caller's routing
+        // logic decides the 403 / 200 outcome separately.
+        if ( $origin === Char::EMPTY || !in_array( $origin , $allowedOrigins , true ) )
+        {
+            return $response ;
+        }
+
         $allowOriginValue = $origin ;
-        $varyOnOrigin     = true ;
     }
     else
     {
-        // Origin not allowed (or no allowlist supplied) — leave the
-        // response untouched. The caller's routing logic decides the
-        // 403 / 200 outcome separately.
         return $response ;
     }
 
     $response = $response->withHeader( HttpHeader::ACCESS_CONTROL_ALLOW_ORIGIN , $allowOriginValue ) ;
-
-    if ( $varyOnOrigin )
-    {
-        $vary = $response->getHeader( HttpHeader::VARY ) ;
-
-        if ( !in_array( HttpHeader::ORIGIN , $vary , true ) )
-        {
-            $response = $response->withAddedHeader( HttpHeader::VARY , HttpHeader::ORIGIN ) ;
-        }
-    }
 
     if ( $credentials )
     {

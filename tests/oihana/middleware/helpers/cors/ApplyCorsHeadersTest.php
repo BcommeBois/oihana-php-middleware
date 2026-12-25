@@ -3,6 +3,7 @@
 namespace tests\oihana\middleware\helpers\cors ;
 
 use InvalidArgumentException ;
+use PHPUnit\Framework\Attributes\DataProvider ;
 use PHPUnit\Framework\TestCase ;
 
 use Psr\Http\Message\ResponseInterface ;
@@ -11,6 +12,8 @@ use Psr\Http\Message\ServerRequestInterface ;
 use Slim\Psr7\Factory\ResponseFactory ;
 use Slim\Psr7\Factory\ServerRequestFactory ;
 
+use oihana\enums\http\HttpHeader ;
+use oihana\enums\http\HttpMethod ;
 use oihana\middleware\enums\CorsOption ;
 
 use function oihana\middleware\helpers\cors\applyCorsHeaders ;
@@ -49,7 +52,10 @@ class ApplyCorsHeadersTest extends TestCase
 
     // ---- No-Origin / no-allowlist / not-allowed cases ----
 
-    public function testRequestWithoutOriginLeavesResponseUntouched() :void
+    /**
+     * A browser keeps this answer : `Vary` tells it not to use it again for a page that sends its origin.
+     */
+    public function testRequestWithoutOriginOnlyGetsVary() :void
     {
         $response = applyCorsHeaders
         (
@@ -60,7 +66,7 @@ class ApplyCorsHeadersTest extends TestCase
             ] ,
         ) ;
 
-        $this->assertSame( [] , $response->getHeaders() ) ;
+        $this->assertSame( [ HttpHeader::VARY => [ HttpHeader::ORIGIN ] ] , $response->getHeaders() ) ;
     }
 
     public function testNoAllowlistLeavesResponseUntouched() :void
@@ -75,7 +81,7 @@ class ApplyCorsHeadersTest extends TestCase
         $this->assertSame( [] , $response->getHeaders() ) ;
     }
 
-    public function testOriginNotInAllowlistLeavesResponseUntouched() :void
+    public function testOriginNotInAllowlistOnlyGetsVary() :void
     {
         $response = applyCorsHeaders
         (
@@ -86,7 +92,38 @@ class ApplyCorsHeadersTest extends TestCase
             ] ,
         ) ;
 
+        $this->assertSame( [ HttpHeader::VARY => [ HttpHeader::ORIGIN ] ] , $response->getHeaders() ) ;
+    }
+
+    public function testAnEmptyAllowlistLeavesResponseUntouched() :void
+    {
+        $response = applyCorsHeaders
+        (
+            $this->newRequest( HttpMethod::GET , 'https://app.example.com' ) ,
+            $this->newResponse() ,
+            [
+                CorsOption::ALLOWED_ORIGINS => [] ,
+            ] ,
+        ) ;
+
         $this->assertSame( [] , $response->getHeaders() ) ;
+    }
+
+    /**
+     * A request without an origin is not allowed by an empty entry of the list.
+     */
+    public function testAnEmptyOriginIsNeverAllowed() :void
+    {
+        $response = applyCorsHeaders
+        (
+            $this->newRequest( HttpMethod::GET ) ,
+            $this->newResponse() ,
+            [
+                CorsOption::ALLOWED_ORIGINS => [ '' ] ,
+            ] ,
+        ) ;
+
+        $this->assertFalse( $response->hasHeader( HttpHeader::ACCESS_CONTROL_ALLOW_ORIGIN ) ) ;
     }
 
     // ---- Allowed origin (explicit list) ----
@@ -138,7 +175,68 @@ class ApplyCorsHeadersTest extends TestCase
         $this->assertSame( [ 'Accept-Encoding' , 'Origin' ] , $augmented->getHeader( 'Vary' ) ) ;
     }
 
+    #[DataProvider( 'varyHeadersThatAlreadySayIt' )]
+    public function testVaryIsReadAsAListWhateverItsCase( string $vary ) :void
+    {
+        $augmented = applyCorsHeaders
+        (
+            $this->newRequest( HttpMethod::GET , 'https://app.example.com' ) ,
+            $this->newResponse()->withHeader( HttpHeader::VARY , $vary ) ,
+            [
+                CorsOption::ALLOWED_ORIGINS => [ 'https://app.example.com' ] ,
+            ] ,
+        ) ;
+
+        $this->assertSame( [ $vary ] , $augmented->getHeader( HttpHeader::VARY ) ) ;
+    }
+
+    /**
+     * @return iterable<string, array{0: string}>
+     */
+    public static function varyHeadersThatAlreadySayIt() :iterable
+    {
+        yield 'several names on one line' => [ 'Accept, Origin' ] ;
+        yield 'another case'              => [ 'origin'         ] ;
+        yield 'everything'                => [ '*'              ] ;
+    }
+
     // ---- Wildcard ----
+
+    /**
+     * The answer to a plain `<video>`, which sends no origin, is used again by a page that sends one.
+     */
+    public function testWildcardAnswersTheSameWithoutAnOrigin() :void
+    {
+        $options =
+        [
+            CorsOption::ALLOWED_ORIGINS => '*' ,
+            CorsOption::EXPOSED_HEADERS => [ 'X-Request-Id' ] ,
+        ] ;
+
+        $with    = applyCorsHeaders( $this->newRequest( HttpMethod::GET , 'https://anywhere.example.com' ) , $this->newResponse() , $options ) ;
+        $without = applyCorsHeaders( $this->newRequest( HttpMethod::GET                                  ) , $this->newResponse() , $options ) ;
+
+        $this->assertSame( '*' , $without->getHeaderLine( HttpHeader::ACCESS_CONTROL_ALLOW_ORIGIN ) ) ;
+        $this->assertSame( $with->getHeaders() , $without->getHeaders() ) ;
+    }
+
+    /**
+     * The misconfiguration is told to a browser, it does not break the other clients.
+     */
+    public function testWildcardWithCredentialsLeavesARequestWithoutOriginUntouched() :void
+    {
+        $response = applyCorsHeaders
+        (
+            $this->newRequest( HttpMethod::GET ) ,
+            $this->newResponse() ,
+            [
+                CorsOption::ALLOWED_ORIGINS   => '*' ,
+                CorsOption::ALLOW_CREDENTIALS => true ,
+            ] ,
+        ) ;
+
+        $this->assertSame( [] , $response->getHeaders() ) ;
+    }
 
     public function testWildcardOriginEmitsStar() :void
     {

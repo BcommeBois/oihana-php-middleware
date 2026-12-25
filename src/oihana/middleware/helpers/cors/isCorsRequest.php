@@ -12,18 +12,21 @@ use oihana\enums\http\HttpHeader ;
  * Tells whether the incoming request carries an `Origin` header — the
  * de-facto signal of a cross-origin browser request.
  *
- * Useful inside a CORS middleware to short-circuit the CORS-specific
- * branch (preflight handling, `Access-Control-*` headers, `Vary: Origin`)
- * when the request is same-origin and therefore doesn't need any CORS
- * treatment. Pure predicate — no side effects, no header injection.
+ * Useful to log, count or refuse the cross-origin requests. It must not
+ * decide whether {@see applyCorsHeaders()} is called : that helper marks
+ * every response, because a browser may use the answer to a request without
+ * an origin again for one that has it. Pure predicate — no side effects, no
+ * header injection.
  *
  * @example
  * ```php
+ * use oihana\enums\http\HttpHeader ;
+ *
  * use function oihana\middleware\helpers\cors\isCorsRequest ;
  *
  * if ( isCorsRequest( $request ) )
  * {
- *     $response = applyCorsHeaders( $request , $response , $config ) ;
+ *     $logger->info( 'cross-origin request' , [ 'origin' => $request->getHeaderLine( HttpHeader::ORIGIN ) ] ) ;
  * }
  * ```
  *

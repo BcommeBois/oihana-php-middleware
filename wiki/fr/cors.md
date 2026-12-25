@@ -36,7 +36,7 @@ Le `$options` est un tableau associatif keyed par les constantes de l'enum [`Cor
 
 | Option | Type | Effet |
 | :--- | :--- | :--- |
-| `ALLOWED_ORIGINS` | `list<string>\|'*'\|null` | Liste explicite d'origines autorisées, ou wildcard `'*'`, ou `null` pour ne rien faire. |
+| `ALLOWED_ORIGINS` | `list<string>\|'*'\|null` | Liste explicite d'origines autorisées, ou wildcard `'*'`. `null` ou une liste vide : le helper ne fait rien. |
 | `ALLOWED_METHODS` | `list<string>` | Méthodes émises dans `Access-Control-Allow-Methods` (preflight uniquement). |
 | `ALLOWED_HEADERS` | `list<string>` | En-têtes émis dans `Access-Control-Allow-Headers` (preflight). Si omis, le helper echo le contenu de `Access-Control-Request-Headers`. |
 | `EXPOSED_HEADERS` | `list<string>` | En-têtes exposés au JS via `Access-Control-Expose-Headers`. Émis sur toute requête CORS allowed-origin. |
@@ -45,12 +45,12 @@ Le `$options` est un tableau associatif keyed par les constantes de l'enum [`Cor
 
 ## Algorithme
 
-1. **Détection d'une requête CORS.** Si la requête n'a pas d'en-tête `Origin`, ce n'est pas une requête CORS — la réponse est retournée inchangée.
+1. **Rien de configuré.** Sans `ALLOWED_ORIGINS`, ou avec une liste vide, la réponse est retournée inchangée.
 
 2. **Résolution de `Access-Control-Allow-Origin`** :
-   - `ALLOWED_ORIGINS: '*'` ⇒ `Allow-Origin: *`, pas de `Vary`. **Lève `InvalidArgumentException` si combiné avec `ALLOW_CREDENTIALS: true`** — les navigateurs rejettent cette combinaison.
-   - `ALLOWED_ORIGINS: list<string>` et `Origin` du request dans la liste ⇒ `Allow-Origin: <origin>` + `Vary: Origin` (ajouté de façon idempotente : pas de duplication si déjà présent).
-   - Sinon (allowlist absente, origin pas dans la liste) ⇒ réponse retournée inchangée. Le caller décide du 403 / 200 séparément.
+   - `ALLOWED_ORIGINS: '*'` ⇒ `Allow-Origin: *` sur **toutes** les réponses, même si la requête n'a pas d'en-tête `Origin`. Pas de `Vary`. **Une requête CORS lève `InvalidArgumentException` si cette valeur est combinée avec `ALLOW_CREDENTIALS: true`** — les navigateurs rejettent cette combinaison.
+   - `ALLOWED_ORIGINS: list<string>` ⇒ `Vary: Origin` sur **toutes** les réponses (sans duplication s'il est déjà présent), et `Allow-Origin: <origin>` si l'`Origin` du request est dans la liste.
+   - `Origin` absent, ou pas dans la liste ⇒ seulement `Vary: Origin`. Le caller décide du 403 / 200 séparément.
 
 3. **`Access-Control-Allow-Credentials: true`** émis si `ALLOW_CREDENTIALS: true` et l'origin est autorisée.
 
@@ -60,6 +60,20 @@ Le `$options` est un tableau associatif keyed par les constantes de l'enum [`Cor
    - `Access-Control-Allow-Methods` émis si `ALLOWED_METHODS` non vide.
    - `Access-Control-Allow-Headers` émis : si `ALLOWED_HEADERS` non vide, joint par `', '`. Sinon, echo le contenu de `Access-Control-Request-Headers` (si présent).
    - `Access-Control-Max-Age` émis si `MAX_AGE` est un `int > 0`.
+
+## Appelle le helper sur toutes les réponses
+
+Un navigateur garde une réponse et la réutilise pour la même adresse. Or la même adresse peut être lue de deux façons :
+
+1. Une page affiche `<video src="https://api.example.com/film">`. Le navigateur n'envoie pas d'`Origin`, et il garde la réponse.
+2. Une autre page affiche `<video crossorigin="anonymous" src="https://api.example.com/film">`. Cette fois, le navigateur exige `Access-Control-Allow-Origin`.
+
+Si la première réponse ne porte aucun en-tête CORS, le navigateur la réutilise pour la seconde page, n'y trouve pas l'autorisation, et refuse la vidéo aussi longtemps qu'il garde la réponse. C'est pourquoi le helper marque aussi les réponses aux requêtes sans `Origin` et aux origines refusées :
+
+- avec `'*'`, `Access-Control-Allow-Origin: *` est toujours là : la réponse gardée sert à toutes les pages ;
+- avec une liste, `Vary: Origin` est toujours là : le navigateur sait que la réponse gardée ne vaut que pour l'origine qui l'a demandée, et il en demande une nouvelle.
+
+Ne place donc pas l'appel derrière `isCorsRequest()`.
 
 ## Exemples
 
@@ -102,7 +116,7 @@ $response = applyCorsHeaders( $request , $response ,
 ]) ;
 ```
 
-Émet `Access-Control-Allow-Origin: *` sans `Vary`. Configuration recommandée pour une API publique en lecture seule.
+Émet `Access-Control-Allow-Origin: *` sans `Vary`, sur toutes les réponses. Configuration recommandée pour une API publique en lecture seule.
 
 ### Câblage en middleware Slim
 
@@ -143,7 +157,7 @@ class CorsMiddleware implements MiddlewareInterface
 
 ## Prédicats CORS
 
-Deux petits prédicats permettent à un middleware de décider si la branche CORS est pertinente pour une requête donnée, sans écrire les noms d'en-têtes à la main.
+Deux petits prédicats reconnaissent une requête CORS et un preflight, sans écrire les noms d'en-têtes à la main.
 
 ```php
 namespace oihana\middleware\helpers\cors ;
@@ -162,29 +176,22 @@ Note : un `OPTIONS` seul (sans `Access-Control-Request-Method`) n'est **pas** un
 ```php
 use function oihana\middleware\helpers\cors\applyCorsHeaders ;
 use function oihana\middleware\helpers\cors\isCorsPreflight ;
-use function oihana\middleware\helpers\cors\isCorsRequest ;
 
 if ( isCorsPreflight( $request ) )
 {
     return applyCorsHeaders( $request , $responseFactory->createResponse( 204 ) , $options ) ;
 }
 
-$response = $handler->handle( $request ) ;
-
-if ( isCorsRequest( $request ) )
-{
-    $response = applyCorsHeaders( $request , $response , $options ) ;
-}
-
-return $response ;
+// On every response, whether the request has an `Origin` or not.
+return applyCorsHeaders( $request , $handler->handle( $request ) , $options ) ;
 ```
 
 ## Pièges classiques évités par le helper
 
 - **`*` + credentials** : interdit par la spec, navigateurs rejettent. Le helper lève une exception au lieu de pousser une réponse invalide silencieusement.
 - **Wildcard naïf** : avec une allowlist explicite, l'helper echo l'`Origin` du request, ne sert pas un wildcard fragile.
-- **`Vary: Origin` oublié** : sans cet en-tête, les CDN / caches partagés peuvent servir une réponse CORS à une mauvaise origine. Le helper l'ajoute automatiquement quand l'allowlist est dynamique.
-- **Duplication de `Vary: Origin`** : si la réponse contient déjà `Vary: Origin`, le helper ne l'ajoute pas une seconde fois.
+- **`Vary: Origin` oublié** : sans cet en-tête, le navigateur, un CDN ou un cache partagé peut servir une réponse à une mauvaise origine. Avec une allowlist, le helper l'ajoute à toutes les réponses, y compris celles qui n'autorisent personne.
+- **Duplication de `Vary: Origin`** : si `Vary` contient déjà `Origin` (seul ou dans une liste, quelle que soit la casse) ou `*`, le helper ne l'ajoute pas.
 
 ## Voir aussi
 

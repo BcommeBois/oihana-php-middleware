@@ -72,6 +72,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   deliberate omission of the package** — it is `negotiateFormat()`'s job now. The statement still holds
   for `negotiateMimeType()` itself, which never reads the query string.
 
+### Fixed
+
+- **2026-12-25** — **CORS : an answer a browser keeps no longer blocks another page** — fix(cors):
+  `applyCorsHeaders()` marks every response, not only those that allow an origin.
+  - The case : a page plays `<video src>`, which sends no `Origin`, and the browser keeps the answer.
+    Another page reads the same address with `crossorigin="anonymous"`. The kept answer had no CORS
+    header and nothing said it depended on the origin : the browser used it again, and refused the video
+    for as long as it kept it.
+  - With a list of origins, `Vary: Origin` is now on every response, also without an `Origin` and for an
+    origin that is refused. With `'*'`, `Access-Control-Allow-Origin: *` (and
+    `Access-Control-Expose-Headers`) is on every response too. Nothing more is allowed than before.
+  - `Vary` is read as a list, whatever its case : `Accept, Origin`, `origin` and `*` are left as they are.
+  - An empty list of origins behaves like no list, and `'*'` with credentials still throws, for a CORS
+    request only.
+  - ⚠️ A middleware that calls the helper behind `isCorsRequest()` must drop this condition : the wiki
+    `cors.md` (fr/en) showed it, and no longer does.
+
 ### Testing
 
 - **2026-10-16** — **The PHPUnit configuration speaks the 13.4 schema** — chore(tests): `phpunit.xml`

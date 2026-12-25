@@ -19,7 +19,7 @@ class CorsOption
     use ConstantsTrait ;
 
     /**
-     * `allowedOrigins` — `list<string>` of explicit origins, or the wildcard string `'*'`. When omitted, the helper leaves the response untouched (no CORS headers emitted).
+     * `allowedOrigins` — `list<string>` of explicit origins, or the wildcard string `'*'`. When omitted or empty, the helper leaves the response untouched (no CORS headers emitted).
      */
     public const string ALLOWED_ORIGINS = 'allowedOrigins' ;
 
